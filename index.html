@@ -611,9 +611,11 @@
   <div class="section" id="sec-words">
     <div class="card">
       <div class="card-title">&#x1F4DA; マイ単語帳 (<span id="list-count">0</span>語)</div>
-      <div style="margin-bottom:12px; display:flex; gap:8px;">
-        <input type="text" id="search-words" placeholder="&#x1F50D; 検索..." style="flex:1; padding:10px 14px; border:2px solid var(--gray-light); border-radius:12px; font-family:inherit; font-size:14px; outline:none;">
-        <button class="btn btn-outline btn-sm" onclick="exportWords()">&#x1F4E4; 出力</button>
+      <div style="margin-bottom:12px; display:flex; gap:8px; flex-wrap:wrap;">
+        <input type="text" id="search-words" placeholder="&#x1F50D; 検索..." style="flex:1; min-width:120px; padding:10px 14px; border:2px solid var(--gray-light); border-radius:12px; font-family:inherit; font-size:14px; outline:none;">
+        <button class="btn btn-outline btn-sm" onclick="backupData()">&#x1F4BE; バックアップ</button>
+        <button class="btn btn-outline btn-sm" onclick="document.getElementById('import-file').click()">&#x1F4E5; 読み込み</button>
+        <input type="file" id="import-file" accept=".json" style="display:none;" onchange="importData(event)">
       </div>
       <div id="word-list"></div>
     </div>
@@ -970,16 +972,50 @@ function deleteWord(id) {
   renderFlashcard();
 }
 
-function exportWords() {
-  const lines = ['english,japanese,example'];
-  appData.words.forEach(w => {
-    lines.push(`"${w.english}","${w.japanese}","${w.example || ''}"`);
-  });
-  const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
+function backupData() {
+  const blob = new Blob([JSON.stringify(appData, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = 'vocabmaster_words.csv';
+  a.download = 'vocabmaster_backup.json';
   a.click();
+  showToast('バックアップを保存しました');
+}
+
+function importData(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    try {
+      const imported = JSON.parse(e.target.result);
+      if (!imported.words || !Array.isArray(imported.words)) {
+        showToast('無効なファイルです');
+        return;
+      }
+      // Merge: add imported words that don't already exist
+      let added = 0;
+      imported.words.forEach(w => {
+        const exists = appData.words.some(ew => ew.english === w.english && ew.japanese === w.japanese);
+        if (!exists) {
+          appData.words.push(w);
+          added++;
+        }
+      });
+      // Also restore XP/streak if higher
+      if (imported.xp > appData.xp) appData.xp = imported.xp;
+      if (imported.streak > appData.streak) appData.streak = imported.streak;
+      if (imported.lastStudy) appData.lastStudy = imported.lastStudy;
+      saveData(appData);
+      updateStats();
+      renderWordList();
+      renderFlashcard();
+      showToast(added + '語を読み込みました！');
+    } catch (err) {
+      showToast('ファイルの読み込みに失敗しました');
+    }
+  };
+  reader.readAsText(file);
+  event.target.value = '';
 }
 
 // ═══════════════════════════════════════
